@@ -127,7 +127,7 @@ function TaskNodeDetail({ templateString, pipelineSpec, element, layers }: TaskN
       )}
       {staticCollectionBindings.length > 0 && (
         <div>
-          <DetailsTable title='Static Collection Bindings' fields={staticCollectionBindings} />
+          <DetailsTable title='Static List Bindings' fields={staticCollectionBindings} />
         </div>
       )}
       {image && (
