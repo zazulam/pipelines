@@ -34,6 +34,7 @@ import (
 	"github.com/kubeflow/pipelines/backend/src/common/util"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 )
 
 const Format = "kfp-native-run-history/v1"
@@ -425,6 +426,7 @@ func persistedValues(db *gorm.DB, value any) (map[string]any, *gorm.Statement, e
 	for _, name := range stmt.Schema.DBNames {
 		field := stmt.Schema.FieldsByDBName[name]
 		v, _ := field.ValueOf(context.Background(), rv)
+		v = notNullDefaultValue(field, v)
 		switch data := v.(type) {
 		case model.JSONData:
 			if data == nil {
@@ -450,6 +452,20 @@ func persistedValues(db *gorm.DB, value any) (map[string]any, *gorm.Statement, e
 		values[name] = v
 	}
 	return values, stmt, nil
+}
+
+// notNullDefaultValue stores optional model pointers backed by NOT NULL
+// defaulted columns as scalars. A nil pointer takes the column default so
+// inserts do not write NULL and stored rows compare equal on repeat imports.
+func notNullDefaultValue(field *schema.Field, value any) any {
+	if field.FieldType.Kind() != reflect.Ptr || !field.NotNull || !field.HasDefaultValue || field.DefaultValueInterface == nil {
+		return value
+	}
+	pointer := reflect.ValueOf(value)
+	if !pointer.IsValid() || pointer.IsNil() {
+		return field.DefaultValueInterface
+	}
+	return pointer.Elem().Interface()
 }
 
 func insertOrCheck[T any](db *gorm.DB, row *T) error {

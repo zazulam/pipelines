@@ -131,6 +131,23 @@ func TestImportIntoPopulatedDatabaseAndRepeat(t *testing.T) {
 	require.Equal(t, int64(2), count(t, dest, &model.Run{}))
 }
 
+func TestImportPreservesStaticCollectionPositions(t *testing.T) {
+	source, dest := database(t), database(t)
+	fixture(t, source)
+	position := int64(1)
+	create(t, source, &model.ArtifactTask{UUID: "static-link", ArtifactID: "artifact", TaskID: "z-parent", RunUUID: "run", ArtifactKey: "models", Type: model.IOType(api.IOType_COLLECTED_INPUTS), Iteration: model.ArtifactTaskNoIteration, CollectionPosition: &position})
+	bundle := exportFixture(t, source)
+	result, err := Import(context.Background(), dest, bundle, ImportOptions{})
+	require.NoError(t, err)
+	require.Equal(t, Result{Imported: 1}, result)
+	var positions []int64
+	require.NoError(t, dest.Raw("SELECT CollectionPosition FROM artifact_tasks ORDER BY UUID").Scan(&positions).Error)
+	require.Equal(t, []int64{model.ArtifactTaskNoCollectionPosition, 1}, positions)
+	result, err = Import(context.Background(), dest, bundle, ImportOptions{})
+	require.NoError(t, err)
+	require.Equal(t, Result{Skipped: 1}, result)
+}
+
 func TestImportConflictRollsBackDependencies(t *testing.T) {
 	source, dest := database(t), database(t)
 	fixture(t, source)

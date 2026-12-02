@@ -325,8 +325,8 @@ func TestStoragePropagatesRowsErr(t *testing.T) {
 	)
 
 	runScanRowsModes(t, "ArtifactTaskStore.scanRows",
-		[]string{"UUID", "ArtifactID", "TaskID", "Type", "Iteration", "RunUUID", "Producer", "ArtifactKey"},
-		[]driver.Value{"at-1", "art-1", "task-1", int64(1), int64(0), "run-1", nil, "key"},
+		[]string{"UUID", "ArtifactID", "TaskID", "Type", "Iteration", "RunUUID", "Producer", "ArtifactKey", "CollectionPosition"},
+		[]driver.Value{"at-1", "art-1", "task-1", int64(1), int64(0), "run-1", nil, "key", int64(-1)},
 		func(rows *sql.Rows) (int, error) {
 			store := NewArtifactTaskStore(nil, fakeUUID, sqliteDialect)
 			items, err := store.scanRows(rows)
