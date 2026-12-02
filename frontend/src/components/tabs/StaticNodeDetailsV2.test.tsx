@@ -313,6 +313,8 @@ deploymentSpec:
                     },
                     parameterExpressionSelector: 'struct_value.accuracy',
                   },
+                  { constant: 0.5 },
+                  { constant: 'baseline' },
                 ],
               },
             },
@@ -321,7 +323,10 @@ deploymentSpec:
       }),
     ).toEqual([
       ['models', '["[0] trainer-a.model","[1] trainer-b.model","[2] trainer-a.model"]'],
-      ['scores', '["[0] evaluate.metrics (struct_value.accuracy)"]'],
+      [
+        'scores',
+        '["[0] evaluate.metrics (struct_value.accuracy)","[1] constant 0.5","[2] constant \\"baseline\\""]',
+      ],
     ]);
   });
 });

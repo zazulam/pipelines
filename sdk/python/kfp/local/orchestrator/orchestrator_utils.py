@@ -130,7 +130,8 @@ class OrchestratorUtils:
             if input_spec.runtime_value.WhichOneof('value') != 'constant':
                 raise ValueError('Expected constant.')
             return executor_output_utils.pb2_value_to_python(
-                input_spec.runtime_value.constant)
+                input_spec.runtime_value.constant
+            )
 
         if input_spec.HasField('task_output_parameter'):
             return io_store.get_task_output(
@@ -140,14 +141,16 @@ class OrchestratorUtils:
 
         if input_spec.HasField('component_input_parameter'):
             parent_value = io_store.get_parent_input(
-                input_spec.component_input_parameter)
+                input_spec.component_input_parameter
+            )
             expression_selector = input_spec.parameter_expression_selector
             if expression_selector:
                 logging.info(
                     f"Applying expression selector '{expression_selector}' to parent value: {parent_value}"
                 )
                 parent_value = cls._apply_expression_selector(
-                    parent_value, expression_selector)
+                    parent_value, expression_selector
+                )
                 logging.info(f'After expression selector: {parent_value}')
             return parent_value
 
@@ -172,7 +175,18 @@ class OrchestratorUtils:
 
         if input_spec.HasField('parameter_list'):
             values = []
-            for item in input_spec.parameter_list.items:
+            for index, item in enumerate(input_spec.parameter_list.items):
+                if item.HasField('constant'):
+                    if item.parameter_expression_selector:
+                        raise ValueError(
+                            f'Static list item {index} for parameter '
+                            f'{input_name} cannot apply a selector to a '
+                            'constant.'
+                        )
+                    values.append(
+                        executor_output_utils.pb2_value_to_python(item.constant)
+                    )
+                    continue
                 if item.HasField('task_output_parameter'):
                     value = io_store.get_task_output(
                         item.task_output_parameter.producer_task,
@@ -180,13 +194,21 @@ class OrchestratorUtils:
                     )
                 elif item.HasField('component_input_parameter'):
                     value = io_store.get_parent_input(
-                        item.component_input_parameter)
+                        item.component_input_parameter
+                    )
                 else:
                     raise ValueError(
-                        f'Missing static list item for parameter {input_name}.')
+                        f'Missing static list item for parameter {input_name}.'
+                    )
                 if item.parameter_expression_selector:
                     value = cls._apply_expression_selector(
-                        value, item.parameter_expression_selector)
+                        value, item.parameter_expression_selector
+                    )
+                if isinstance(value, (list, dict)):
+                    raise ValueError(
+                        f'Static list item {index} for parameter {input_name} '
+                        'must resolve to a scalar value.'
+                    )
                 values.append(value)
             return values
 
@@ -208,7 +230,8 @@ class OrchestratorUtils:
 
         if input_spec.HasField('component_input_artifact'):
             return io_store.get_parent_input(
-                input_spec.component_input_artifact)
+                input_spec.component_input_artifact
+            )
 
         if input_spec.HasField('artifact_list'):
             artifacts = []
@@ -220,10 +243,12 @@ class OrchestratorUtils:
                     )
                 elif item.HasField('component_input_artifact'):
                     artifact = io_store.get_parent_input(
-                        item.component_input_artifact)
+                        item.component_input_artifact
+                    )
                 else:
                     raise ValueError(
-                        f'Missing static list item for artifact {input_name}.')
+                        f'Missing static list item for artifact {input_name}.'
+                    )
                 artifacts.append(artifact)
             return artifacts
 
@@ -248,11 +273,13 @@ class OrchestratorUtils:
         task_arguments = {}
         for input_name, input_spec in task_inputs_spec.parameters.items():
             task_arguments[input_name] = cls._resolve_parameter_input(
-                input_name, input_spec, io_store)
+                input_name, input_spec, io_store
+            )
 
         for input_name, input_spec in task_inputs_spec.artifacts.items():
             task_arguments[input_name] = cls._resolve_artifact_input(
-                input_name, input_spec, io_store)
+                input_name, input_spec, io_store
+            )
 
         return task_arguments
 

@@ -112,13 +112,21 @@ def comparison_pipeline():
     first = produce_score(model='first')
     second = produce_score(model='second')
 
-    compare_scores(scores=[first.output, second.output])
+    compare_scores(scores=[first.output, second.output, 0.5])
 ```
 
-Every member must be a compatible scalar parameter channel. KFP preserves list
-order and repeated members. A list containing only ordinary Python values keeps
-its existing constant-list behavior. Lists cannot initially mix channels with
-ordinary values, contain nested lists, or contain already-list-valued channels.
+Each member must be either a scalar task output or pipeline input, or an
+ordinary Python value. For a `List[T]` input, channel members must be
+compatible with `T`; ordinary values are passed as authored and are not
+checked against `T`. Components receive typed values in the authored order,
+including repeated members. A list containing only ordinary Python values keeps
+its existing constant-list behavior.
+
+Other lists that contain pipeline channels, such as lists with channels inside
+f-strings or dictionaries, list-valued channels, `dsl.Collected` members, or
+channels incompatible with `T`, keep their earlier behavior: the list is
+compiled as a constant containing placeholder strings, and the compiler emits a
+warning. Those items reach the component as untyped strings.
 
 ### Output parameters
 

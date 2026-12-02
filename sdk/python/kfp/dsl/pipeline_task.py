@@ -42,126 +42,146 @@ class TaskState(enum.Enum):
     FINAL = 'FINAL'
 
 
-def _is_list_valued_channel(channel: pipeline_channel.PipelineChannel) -> bool:
-    if isinstance(channel, pipeline_channel.PipelineArtifactChannel):
-        return channel.is_artifact_list
-    return (isinstance(channel, pipeline_channel.PipelineParameterChannel) and
-            type_utils.get_parameter_type(
-                channel.channel_type) == type_utils.LIST)
+class ListBinding(enum.Enum):
+    """How a Python list argument binds to a component input."""
+
+    NONE = 'none'
+    """The argument is not a list containing pipeline channels."""
+    STATIC = 'static'
+    """The list compiles to a static parameter or artifact list."""
+    LEGACY = 'legacy'
+    """The list compiles to a constant containing channel placeholders."""
 
 
-def _validate_artifact_channel_list(
-    channels: List[pipeline_channel.PipelineChannel],
+def _list_item_input_spec(
+    input_spec: structures.InputSpec,
+) -> Optional[structures.InputSpec]:
+    """Returns the element spec of a typed ``List[T]`` parameter input."""
+    from kfp.dsl import for_loop
+
+    item_type = for_loop._get_loop_item_type(input_spec.type)
+    if item_type is None:
+        return None
+    return structures.InputSpec(
+        type=type_utils.IR_TYPE_TO_IN_MEMORY_SPEC_TYPE[
+            type_utils.get_parameter_type_name(item_type)
+        ]
+    )
+
+
+def _is_static_parameter_member(
+    member: Any,
+    item_spec: Optional[structures.InputSpec],
+) -> bool:
+    """Returns whether a member can be a static parameter list item.
+
+    A static item is either a scalar parameter channel compatible with
+    the list element type or an ordinary value containing no channels.
+    """
+    if not isinstance(member, pipeline_channel.PipelineChannel):
+        return not pipeline_channel.extract_pipeline_channels_from_any(member)
+    if not isinstance(member, pipeline_channel.PipelineParameterChannel):
+        return False
+    if type_utils.get_parameter_type(member.channel_type) in (
+        type_utils.LIST,
+        type_utils.STRUCT,
+    ):
+        return False
+    if item_spec is None:
+        return True
+    try:
+        type_utils.verify_type_compatibility(
+            given_value=member,
+            expected_spec=item_spec,
+            error_message_prefix='',
+        )
+    except type_utils.InconsistentTypeException:
+        return False
+    return True
+
+
+def _validate_static_artifact_list(
+    members: List[Any],
     input_spec: structures.InputSpec,
     error_message_prefix: str,
 ) -> None:
-    if not input_spec.is_artifact_list:
-        raise TypeError(
-            f'{error_message_prefix}Artifact channel lists require an artifact-list input.'
-        )
+    """Validates a list bound to an ``Input[List[Artifact]]`` input."""
     scalar_input_spec = structures.InputSpec(type=input_spec.type)
-    for channel in channels:
+    for index, member in enumerate(members):
+        if not isinstance(member, pipeline_channel.PipelineArtifactChannel):
+            raise TypeError(
+                f'{error_message_prefix}Artifact list item {index} must be a '
+                f'scalar artifact channel, got {type(member).__name__}.'
+            )
+        if member.is_artifact_list:
+            raise TypeError(
+                f'{error_message_prefix}Artifact list item {index} must be scalar.'
+            )
         type_utils.verify_type_compatibility(
-            given_value=channel,
+            given_value=member,
             expected_spec=scalar_input_spec,
             error_message_prefix=error_message_prefix,
         )
 
 
-def _validate_parameter_channel_list(
-    channels: List[pipeline_channel.PipelineChannel],
-    input_spec: structures.InputSpec,
-    error_message_prefix: str,
-) -> None:
-    from kfp.dsl import for_loop
-    if type_utils.get_parameter_type(input_spec.type) != type_utils.LIST:
-        raise TypeError(
-            f'{error_message_prefix}Parameter channel lists require a LIST input.'
-        )
-    item_type = for_loop._get_loop_item_type(input_spec.type)
-    if item_type is not None:
-        scalar_input_spec = structures.InputSpec(
-            type=type_utils.IR_TYPE_TO_IN_MEMORY_SPEC_TYPE[
-                type_utils.get_parameter_type_name(item_type)])
-        for channel in channels:
-            type_utils.verify_type_compatibility(
-                given_value=channel,
-                expected_spec=scalar_input_spec,
-                error_message_prefix=error_message_prefix,
-            )
-        return
-
-    expected_channel_type = type_utils.get_parameter_type(
-        channels[0].channel_type)
-    for index, channel in enumerate(channels[1:], start=1):
-        channel_type = type_utils.get_parameter_type(channel.channel_type)
-        if channel_type != expected_channel_type:
-            raise TypeError(
-                f'{error_message_prefix}Parameter channels must have the same type. Got {channels[0].channel_type!r} at index 0 and {channel.channel_type!r} at index {index}.'
-            )
-
-
-def _validate_channel_list_argument(
+def classify_list_argument(
     argument_value: Any,
     input_spec: structures.InputSpec,
-    error_message_prefix: str,
-) -> bool:
-    """Validates a homogeneous list of scalar pipeline channels.
+    error_message_prefix: str = '',
+) -> ListBinding:
+    """Classifies how a list argument containing channels is compiled.
+
+    Lists bound to artifact-list inputs must be static artifact lists. Lists
+    bound to ``List`` parameter inputs are static when every member is a
+    compatible scalar parameter channel or a channel-free value; any other
+    list containing channels keeps the placeholder lowering that predates
+    static lists, so existing pipelines continue to compile.
 
     Returns:
-        True when the argument is a channel list and False for ordinary values.
+        The binding for the argument.
+
+    Raises:
+        TypeError: If the list contains ``dsl.OneOf`` members or is an
+            invalid artifact list.
     """
-    if not isinstance(argument_value, list) or not argument_value:
-        return False
+    if not isinstance(
+        argument_value, list
+    ) or not pipeline_channel.extract_pipeline_channels_from_any(
+        argument_value
+    ):
+        return ListBinding.NONE
 
-    channels = [
-        value for value in argument_value
-        if isinstance(value, pipeline_channel.PipelineChannel)
-    ]
-    if not channels:
-        return False
-    if len(channels) != len(argument_value):
-        raise TypeError(
-            f'{error_message_prefix}Lists cannot mix pipeline channels with ordinary values.'
-        )
-
-    from kfp.dsl import for_loop
-    for index, channel in enumerate(channels):
-        if isinstance(channel,
-                      (for_loop.Collected, pipeline_channel.OneOfMixin)):
+    for index, member in enumerate(argument_value):
+        if isinstance(member, pipeline_channel.OneOfMixin):
             raise TypeError(
-                f'{error_message_prefix}Channel list item {index} cannot be {type(channel).__name__}.'
-            )
-        if _is_list_valued_channel(channel):
-            raise TypeError(
-                f'{error_message_prefix}Channel list item {index} must be scalar.'
+                f'{error_message_prefix}List item {index} cannot be dsl.OneOf.'
             )
 
-    all_artifacts = all(
-        isinstance(channel, pipeline_channel.PipelineArtifactChannel)
-        for channel in channels)
-    all_parameters = all(
-        isinstance(channel, pipeline_channel.PipelineParameterChannel)
-        for channel in channels)
-    if not all_artifacts and not all_parameters:
-        raise TypeError(
-            f'{error_message_prefix}Lists cannot mix parameter and artifact channels.'
-        )
-
-    if all_artifacts:
-        _validate_artifact_channel_list(
-            channels=channels,
+    if input_spec.is_artifact_list:
+        _validate_static_artifact_list(
+            members=argument_value,
             input_spec=input_spec,
             error_message_prefix=error_message_prefix,
         )
-        return True
+        return ListBinding.STATIC
 
-    _validate_parameter_channel_list(
-        channels=channels,
-        input_spec=input_spec,
-        error_message_prefix=error_message_prefix,
+    if (
+        not type_utils.is_parameter_type(input_spec.type)
+        or type_utils.get_parameter_type(input_spec.type) != type_utils.LIST
+    ):
+        return ListBinding.NONE
+
+    item_spec = _list_item_input_spec(input_spec)
+    has_channel_member = any(
+        isinstance(member, pipeline_channel.PipelineChannel)
+        for member in argument_value
     )
-    return True
+    if has_channel_member and all(
+        _is_static_parameter_member(member, item_spec)
+        for member in argument_value
+    ):
+        return ListBinding.STATIC
+    return ListBinding.LEGACY
 
 
 def block_if_final(custom_message: Optional[str] = None):
@@ -279,11 +299,24 @@ class PipelineTask:
 
             error_message_prefix = (
                 f'Incompatible argument passed to the input '
-                f'{input_name!r} of component {component_spec.name!r}: ')
-            if not _validate_channel_list_argument(
-                    argument_value=argument_value,
-                    input_spec=input_spec,
-                    error_message_prefix=error_message_prefix):
+                f'{input_name!r} of component {component_spec.name!r}: '
+            )
+            list_binding = classify_list_argument(
+                argument_value=argument_value,
+                input_spec=input_spec,
+                error_message_prefix=error_message_prefix,
+            )
+            if list_binding == ListBinding.LEGACY:
+                warnings.warn(
+                    f'The list passed to input {input_name!r} of component '
+                    f'{component_spec.name!r} is compiled as a constant with '
+                    'pipeline channel placeholders, so its items are passed as '
+                    'untyped strings. To bind typed values, pass a list whose '
+                    'items are scalar task outputs or pipeline inputs '
+                    'compatible with the list element type, or ordinary values.',
+                    stacklevel=2,
+                )
+            if list_binding != ListBinding.STATIC:
                 type_utils.verify_type_compatibility(
                     given_value=argument_value,
                     expected_spec=input_spec,
@@ -350,12 +383,16 @@ class PipelineTask:
         self._inputs = args
 
         self._channel_inputs = [
-            value for _, value in args.items()
+            value
+            for _, value in args.items()
             if isinstance(value, pipeline_channel.PipelineChannel)
-        ] + pipeline_channel.extract_pipeline_channels_from_any([
-            value for _, value in args.items()
-            if not isinstance(value, pipeline_channel.PipelineChannel)
-        ])
+        ] + pipeline_channel.extract_pipeline_channels_from_any(
+            [
+                value
+                for _, value in args.items()
+                if not isinstance(value, pipeline_channel.PipelineChannel)
+            ]
+        )
 
         if execute_locally:
             self._execute_locally(args=args)

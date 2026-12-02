@@ -196,6 +196,9 @@ export function getStaticCollectionBindings(
       inputName,
       JSON.stringify(
         inputSpec.parameterList.items.map((item, position) => {
+          if (!item.taskOutputParameter && item.componentInputParameter === undefined) {
+            return `[${position}] constant ${JSON.stringify(item.constant ?? null)}`;
+          }
           const source = item.taskOutputParameter
             ? `${item.taskOutputParameter.producerTask}.${item.taskOutputParameter.outputParameterKey}`
             : `component input ${item.componentInputParameter}`;

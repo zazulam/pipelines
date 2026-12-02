@@ -231,9 +231,9 @@ def model_selection_pipeline():
 
 The destination must be an artifact-list input such as
 `models: Input[List[Model]]`. Every member must be a compatible scalar artifact
-channel. KFP preserves list order and repeated members. Lists cannot initially
-mix channels with ordinary values, contain nested lists, or contain
-already-list-valued channels.
+channel. KFP preserves list order and repeated members. Artifact lists cannot
+contain parameter channels, ordinary values, nested lists, or already-list-valued
+channels.
 
 Pipelines can also return an output list of artifacts by using a `-> List[Artifact]` return annotation and returning a [`dsl.Collected`][dsl-collected] instance.
 

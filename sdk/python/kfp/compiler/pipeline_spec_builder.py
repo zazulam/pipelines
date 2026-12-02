@@ -106,22 +106,31 @@ def _build_artifact_input_spec(
     if input_value.task_name:
         if input_value.task_name in tasks_in_current_dag:
             artifact_spec.task_output_artifact.producer_task = (
-                utils.sanitize_task_name(input_value.task_name))
+                utils.sanitize_task_name(input_value.task_name)
+            )
             artifact_spec.task_output_artifact.output_artifact_key = (
-                input_value.name)
+                input_value.name
+            )
         else:
             component_input_artifact = (
                 compiler_utils.additional_input_name_for_pipeline_channel(
-                    input_value))
-            assert component_input_artifact in parent_component_inputs.artifacts, \
+                    input_value
+                )
+            )
+            assert (
+                component_input_artifact in parent_component_inputs.artifacts
+            ), (
                 f'component_input_artifact: {component_input_artifact} not found. All inputs: {parent_component_inputs}'
+            )
             artifact_spec.component_input_artifact = component_input_artifact
     else:
         component_input_artifact = input_value.full_name
         if component_input_artifact not in parent_component_inputs.artifacts:
             component_input_artifact = (
                 compiler_utils.additional_input_name_for_pipeline_channel(
-                    input_value))
+                    input_value
+                )
+            )
         artifact_spec.component_input_artifact = component_input_artifact
     return artifact_spec
 
@@ -136,22 +145,31 @@ def _build_parameter_input_spec(
     if input_value.task_name:
         if input_value.task_name in tasks_in_current_dag:
             parameter_spec.task_output_parameter.producer_task = (
-                utils.sanitize_task_name(input_value.task_name))
+                utils.sanitize_task_name(input_value.task_name)
+            )
             parameter_spec.task_output_parameter.output_parameter_key = (
-                input_value.name)
+                input_value.name
+            )
         else:
             component_input_parameter = (
                 compiler_utils.additional_input_name_for_pipeline_channel(
-                    input_value))
-            assert component_input_parameter in parent_component_inputs.parameters, \
+                    input_value
+                )
+            )
+            assert (
+                component_input_parameter in parent_component_inputs.parameters
+            ), (
                 f'component_input_parameter: {component_input_parameter} not found. All inputs: {parent_component_inputs}'
+            )
             parameter_spec.component_input_parameter = component_input_parameter
     else:
         component_input_parameter = input_value.full_name
         if component_input_parameter not in parent_component_inputs.parameters:
             component_input_parameter = (
                 compiler_utils.additional_input_name_for_pipeline_channel(
-                    input_value))
+                    input_value
+                )
+            )
         parameter_spec.component_input_parameter = component_input_parameter
     return parameter_spec
 
@@ -167,23 +185,30 @@ def _build_artifact_list_item_spec(
         parent_component_inputs=parent_component_inputs,
         tasks_in_current_dag=tasks_in_current_dag,
     )
-    item_spec = pipeline_spec_pb2.TaskInputsSpec.InputArtifactSpec.ArtifactListItemSpec(
-    )
+    item_spec = pipeline_spec_pb2.TaskInputsSpec.InputArtifactSpec.ArtifactListItemSpec()
     if scalar_spec.HasField('task_output_artifact'):
         item_spec.task_output_artifact.CopyFrom(
-            scalar_spec.task_output_artifact)
+            scalar_spec.task_output_artifact
+        )
     else:
         item_spec.component_input_artifact = (
-            scalar_spec.component_input_artifact)
+            scalar_spec.component_input_artifact
+        )
     return item_spec
 
 
 def _build_parameter_list_item_spec(
-    input_value: pipeline_channel.PipelineParameterChannel,
+    input_value: Any,
     parent_component_inputs: pipeline_spec_pb2.ComponentInputsSpec,
     tasks_in_current_dag: List[str],
 ) -> pipeline_spec_pb2.TaskInputsSpec.InputParameterSpec.ParameterListItemSpec:
-    """Builds a scalar parameter reference within a static list binding."""
+    """Builds a scalar parameter reference or constant within a static list
+    binding."""
+    if not isinstance(input_value, pipeline_channel.PipelineParameterChannel):
+        constant_item = pipeline_spec_pb2.TaskInputsSpec.InputParameterSpec.ParameterListItemSpec()
+        constant_item.constant.CopyFrom(to_protobuf_value(input_value))
+        return constant_item
+
     source_channel = input_value
     selector = ''
     if isinstance(input_value, for_loop.LoopArgumentVariable):
@@ -195,14 +220,15 @@ def _build_parameter_list_item_spec(
         parent_component_inputs=parent_component_inputs,
         tasks_in_current_dag=tasks_in_current_dag,
     )
-    item_spec = pipeline_spec_pb2.TaskInputsSpec.InputParameterSpec.ParameterListItemSpec(
-    )
+    item_spec = pipeline_spec_pb2.TaskInputsSpec.InputParameterSpec.ParameterListItemSpec()
     if scalar_spec.HasField('task_output_parameter'):
         item_spec.task_output_parameter.CopyFrom(
-            scalar_spec.task_output_parameter)
+            scalar_spec.task_output_parameter
+        )
     else:
         item_spec.component_input_parameter = (
-            scalar_spec.component_input_parameter)
+            scalar_spec.component_input_parameter
+        )
     item_spec.parameter_expression_selector = selector
     return item_spec
 
@@ -275,15 +301,16 @@ def build_task_spec_for_task(
         # types than PipelineParameterChannel, start with them.
 
         input_definition = (task.component_spec.inputs or {}).get(input_name)
-        is_channel_list = (
-            isinstance(input_value, list) and input_value and all(
-                isinstance(item, pipeline_channel.PipelineChannel)
-                for item in input_value))
-        if is_channel_list:
-            assert input_definition is not None
+        list_binding = (
+            pipeline_task.classify_list_argument(input_value, input_definition)
+            if input_definition is not None
+            else pipeline_task.ListBinding.NONE
+        )
+        if list_binding == pipeline_task.ListBinding.STATIC:
             if input_definition.is_artifact_list:
                 artifact_list = pipeline_task_spec.inputs.artifacts[
-                    input_name].artifact_list
+                    input_name
+                ].artifact_list
                 artifact_list.SetInParent()
                 for item in input_value:
                     artifact_list.items.add().CopyFrom(
@@ -291,20 +318,22 @@ def build_task_spec_for_task(
                             input_value=item,
                             parent_component_inputs=parent_component_inputs,
                             tasks_in_current_dag=tasks_in_current_dag,
-                        ))
+                        )
+                    )
             else:
                 parameter_list = pipeline_task_spec.inputs.parameters[
-                    input_name].parameter_list
+                    input_name
+                ].parameter_list
                 for item in input_value:
                     parameter_list.items.add().CopyFrom(
                         _build_parameter_list_item_spec(
                             input_value=item,
                             parent_component_inputs=parent_component_inputs,
                             tasks_in_current_dag=tasks_in_current_dag,
-                        ))
+                        )
+                    )
 
         elif isinstance(input_value, for_loop.LoopParameterArgument):
-
             component_input_parameter = (
                 compiler_utils.additional_input_name_for_pipeline_channel(
                     input_value
@@ -349,29 +378,37 @@ def build_task_spec_for_task(
                 input_name
             ].component_input_parameter = component_input_parameter
             pipeline_task_spec.inputs.parameters[
-                input_name].parameter_expression_selector = (
-                    f'parseJson(string_value)["{input_value.subvar_name}"]')
-        elif isinstance(input_value,
-                        pipeline_channel.PipelineArtifactChannel) or (
-                            isinstance(input_value, dsl.Collected) and
-                            input_value.is_artifact_channel):
+                input_name
+            ].parameter_expression_selector = (
+                f'parseJson(string_value)["{input_value.subvar_name}"]'
+            )
+        elif isinstance(
+            input_value, pipeline_channel.PipelineArtifactChannel
+        ) or (
+            isinstance(input_value, dsl.Collected)
+            and input_value.is_artifact_channel
+        ):
             pipeline_task_spec.inputs.artifacts[input_name].CopyFrom(
                 _build_artifact_input_spec(
                     input_value=input_value,
                     parent_component_inputs=parent_component_inputs,
                     tasks_in_current_dag=tasks_in_current_dag,
-                ))
+                )
+            )
 
-        elif isinstance(input_value,
-                        pipeline_channel.PipelineParameterChannel) or (
-                            isinstance(input_value, dsl.Collected) and
-                            not input_value.is_artifact_channel):
+        elif isinstance(
+            input_value, pipeline_channel.PipelineParameterChannel
+        ) or (
+            isinstance(input_value, dsl.Collected)
+            and not input_value.is_artifact_channel
+        ):
             pipeline_task_spec.inputs.parameters[input_name].CopyFrom(
                 _build_parameter_input_spec(
                     input_value=input_value,
                     parent_component_inputs=parent_component_inputs,
                     tasks_in_current_dag=tasks_in_current_dag,
-                ))
+                )
+            )
 
         elif isinstance(input_value, (str, int, float, bool, dict, list)):
             pipeline_channels = (

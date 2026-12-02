@@ -10,6 +10,7 @@ Name | Type | Description | Notes
 **type** | [**V2IOType**](V2IOType.md) |  | [optional] 
 **producer** | [**V2IOProducer**](V2IOProducer.md) |  | [optional] 
 **key** | **str** |  | [optional] 
+**collection_position** | **str** | Position within an explicitly ordered artifact collection. | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

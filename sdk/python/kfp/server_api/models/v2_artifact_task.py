@@ -39,7 +39,8 @@ class V2ArtifactTask(object):
         'task_id': 'str',
         'type': 'V2IOType',
         'producer': 'V2IOProducer',
-        'key': 'str'
+        'key': 'str',
+        'collection_position': 'str'
     }
 
     attribute_map = {
@@ -49,10 +50,11 @@ class V2ArtifactTask(object):
         'task_id': 'task_id',
         'type': 'type',
         'producer': 'producer',
-        'key': 'key'
+        'key': 'key',
+        'collection_position': 'collection_position'
     }
 
-    def __init__(self, id=None, artifact_id=None, run_id=None, task_id=None, type=None, producer=None, key=None, local_vars_configuration=None):  # noqa: E501
+    def __init__(self, id=None, artifact_id=None, run_id=None, task_id=None, type=None, producer=None, key=None, collection_position=None, local_vars_configuration=None):  # noqa: E501
         """V2ArtifactTask - a model defined in OpenAPI"""  # noqa: E501
         if local_vars_configuration is None:
             local_vars_configuration = Configuration()
@@ -65,6 +67,7 @@ class V2ArtifactTask(object):
         self._type = None
         self._producer = None
         self._key = None
+        self._collection_position = None
         self.discriminator = None
 
         if id is not None:
@@ -81,6 +84,8 @@ class V2ArtifactTask(object):
             self.producer = producer
         if key is not None:
             self.key = key
+        if collection_position is not None:
+            self.collection_position = collection_position
 
     @property
     def id(self):
@@ -230,6 +235,29 @@ class V2ArtifactTask(object):
         """
 
         self._key = key
+
+    @property
+    def collection_position(self):
+        """Gets the collection_position of this V2ArtifactTask.  # noqa: E501
+
+        Position within an explicitly ordered artifact collection.  # noqa: E501
+
+        :return: The collection_position of this V2ArtifactTask.  # noqa: E501
+        :rtype: str
+        """
+        return self._collection_position
+
+    @collection_position.setter
+    def collection_position(self, collection_position):
+        """Sets the collection_position of this V2ArtifactTask.
+
+        Position within an explicitly ordered artifact collection.  # noqa: E501
+
+        :param collection_position: The collection_position of this V2ArtifactTask.  # noqa: E501
+        :type collection_position: str
+        """
+
+        self._collection_position = collection_position
 
     def to_dict(self):
         """Returns the model properties as a dict"""

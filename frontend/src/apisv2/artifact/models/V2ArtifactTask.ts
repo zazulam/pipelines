@@ -76,6 +76,12 @@ export interface V2ArtifactTask {
    * @memberof V2ArtifactTask
    */
   key?: string;
+  /**
+   * Position within an explicitly ordered artifact collection.
+   * @type {string}
+   * @memberof V2ArtifactTask
+   */
+  collection_position?: string;
 }
 
 /**
@@ -104,6 +110,8 @@ export function V2ArtifactTaskFromJSONTyped(
     type: json['type'] == null ? undefined : V2IOTypeFromJSON(json['type']),
     producer: json['producer'] == null ? undefined : V2IOProducerFromJSON(json['producer']),
     key: json['key'] == null ? undefined : json['key'],
+    collection_position:
+      json['collection_position'] == null ? undefined : json['collection_position'],
   };
 }
 
@@ -126,5 +134,6 @@ export function V2ArtifactTaskToJSONTyped(
     type: V2IOTypeToJSON(value['type']),
     producer: V2IOProducerToJSON(value['producer']),
     key: value['key'],
+    collection_position: value['collection_position'],
   };
 }

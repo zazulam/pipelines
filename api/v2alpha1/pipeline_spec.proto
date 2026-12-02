@@ -337,20 +337,25 @@ message TaskInputsSpec {
       string producer_task = 1;
     }
 
-    // A scalar parameter reference within an ordered parameter list.
+    // A scalar parameter reference or constant within an ordered parameter
+    // list.
     message ParameterListItemSpec {
       oneof kind {
         // Pass an output parameter from an upstream task.
         TaskOutputParameterSpec task_output_parameter = 1;
         // Pass an input parameter from the parent component.
         string component_input_parameter = 2;
+        // A constant value appended as-is, without flattening.
+        google.protobuf.Value constant = 4;
       }
 
-      // Selector expression applied before appending this item to the list.
+      // Selector expression applied to a reference item before appending it
+      // to the list. Must be empty for constant items.
       string parameter_expression_selector = 3;
     }
 
-    // Aggregates scalar parameter inputs into a single ordered list.
+    // Aggregates scalar parameter inputs and constants into a single ordered
+    // list. At least one item must be a reference.
     message ParameterListSpec {
       repeated ParameterListItemSpec items = 1;
     }

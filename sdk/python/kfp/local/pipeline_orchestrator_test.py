@@ -164,12 +164,31 @@ class TestRunLocalPipeline(testing_utilities.LocalRunnerEnvironmentTestCase):
             values = [
                 produce(value=value).output for value in ['first', 'second']
             ]
-            return join(values=values).output
+            return join(values=values + ['third']).output
 
         task = my_pipeline()
 
-        self.assertEqual(task.output, 'first,second')
+        self.assertEqual(task.output, 'first,second,third')
         self.assert_output_dir_contents(1, 3)
+
+    def test_static_parameter_list_preserves_item_types(self):
+        local.init(local.SubprocessRunner(), pipeline_root=ROOT_FOR_TESTING)
+
+        @dsl.component
+        def produce(value: int) -> int:
+            return value
+
+        @dsl.component
+        def total(values: List[int]) -> int:
+            return sum(values)
+
+        @dsl.pipeline
+        def my_pipeline() -> int:
+            return total(values=[produce(value=1).output, 2]).output
+
+        task = my_pipeline()
+
+        self.assertEqual(task.output, 3)
 
     def test_can_run_loaded_pipeline(self):
         local.init(local.SubprocessRunner(), pipeline_root=ROOT_FOR_TESTING)

@@ -219,6 +219,13 @@ func resolveParameterList(
 		return nil, fmt.Errorf("static parameter collection %q must contain at least one item", inputName)
 	}
 	for index, item := range listSpec.GetItems() {
+		if item.GetConstant() != nil {
+			if item.GetParameterExpressionSelector() != "" {
+				return nil, fmt.Errorf("resolving parameter %q list item %d: a selector is invalid on a constant item", inputName, index)
+			}
+			values = append(values, item.GetConstant())
+			continue
+		}
 		scalarSpec := &pipelinespec.TaskInputsSpec_InputParameterSpec{}
 		switch item.GetKind().(type) {
 		case *pipelinespec.TaskInputsSpec_InputParameterSpec_ParameterListItemSpec_TaskOutputParameter:
@@ -243,6 +250,12 @@ func resolveParameterList(
 			if err != nil {
 				return nil, fmt.Errorf("resolving parameter %q list item %d: evaluation of parameter expression selector %q failed: %w", inputName, index, selector, err)
 			}
+		}
+		// A selector can extract a list or struct from a STRING source, so
+		// scalar-ness is only known after resolution.
+		switch value.GetKind().(type) {
+		case *structpb.Value_ListValue, *structpb.Value_StructValue:
+			return nil, fmt.Errorf("resolving parameter %q list item %d: static list items must resolve to scalar values, got %T", inputName, index, value.GetKind())
 		}
 		values = append(values, value)
 	}
