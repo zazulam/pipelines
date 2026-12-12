@@ -34,7 +34,7 @@ def double(number: int) -> int:
 
 
 @dsl.component
-def check_both(first: str = 'missing', second: str = 'missing'):
+def check_both(first: str = 'missing', second: str = 'missing') -> None:
     if (first, second) != ('first', 'second'):
         raise ValueError(
             f'Expected the outputs of both upstream tasks, got {first!r} and {second!r}.'
@@ -42,7 +42,7 @@ def check_both(first: str = 'missing', second: str = 'missing'):
 
 
 @dsl.component
-def check_collected(numbers: Optional[List[int]] = None):
+def check_collected(numbers: Optional[List[int]] = None) -> None:
     if sorted(numbers or []) != [2, 4]:
         raise ValueError(
             f'Expected the outputs of every iteration, got {numbers!r}.'
@@ -50,13 +50,13 @@ def check_collected(numbers: Optional[List[int]] = None):
 
 
 @dsl.component
-def check_value(value: str = 'missing', expected: str = ''):
+def check_value(value: str = 'missing', expected: str = '') -> None:
     if value != expected:
         raise ValueError(f'Expected {expected!r}, got {value!r}.')
 
 
 @dsl.component
-def check_positive(number: int = 0):
+def check_positive(number: int = 0) -> None:
     if number <= 0:
         raise ValueError(
             f'Expected the output of this iteration, got {number!r}.'
@@ -64,7 +64,7 @@ def check_positive(number: int = 0):
 
 
 @dsl.pipeline(name='pipeline-with-ignore-upstream-failure-after-several-tasks')
-def my_pipeline():
+def my_pipeline() -> None:
     # Runs once, after both upstream tasks.
     first = produce(value='first')
     second = produce(value='second')

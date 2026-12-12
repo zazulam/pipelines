@@ -462,19 +462,20 @@ func compileSpec(t *testing.T, pipelineSpec *pipelinespec.PipelineSpec, kubernet
 
 // executorTasks counts, per task name, the executor tasks that the workflow runs: those of templates reachable from
 // the entrypoint through DAG tasks and exit hooks. A template that nothing reaches never runs.
+// executorTasks counts, for each task name, the executor tasks reachable from the entrypoint through DAG tasks and
+// their lifecycle hooks. A template referenced from several places is counted once per reference, as Argo runs it once
+// per reference: an exit task whose hook template hangs off two upstream tasks counts 2.
 func executorTasks(templates map[string]wfapi.Template) map[string]int {
 	counts := map[string]int{}
-	visited := map[string]bool{}
+	onPath := map[string]bool{}
 	var visit func(name string)
 	visit = func(name string) {
-		if visited[name] {
-			return
-		}
-		visited[name] = true
 		template, found := templates[name]
-		if !found || template.DAG == nil {
+		if onPath[name] || !found || template.DAG == nil {
 			return
 		}
+		onPath[name] = true
+		defer delete(onPath, name)
 		for _, task := range template.DAG.Tasks {
 			if task.Template == "system-container-executor" {
 				counts[task.Name]++
@@ -487,6 +488,23 @@ func executorTasks(templates map[string]wfapi.Template) map[string]int {
 	}
 	visit("entrypoint")
 	return counts
+}
+
+func TestExecutorTasks_CountsAHookTemplateOncePerReference(t *testing.T) {
+	executor := func(name string, hook string) wfapi.DAGTask {
+		task := wfapi.DAGTask{Name: name, Template: "system-container-executor"}
+		if hook != "" {
+			task.Hooks = wfapi.LifecycleHooks{wfapi.ExitLifecycleEvent: {Template: hook}}
+		}
+		return task
+	}
+	templates := map[string]wfapi.Template{
+		"entrypoint": {DAG: &wfapi.DAGTemplate{Tasks: []wfapi.DAGTask{
+			executor("first", "exit-hook"), executor("second", "exit-hook"),
+		}}},
+		"exit-hook": {DAG: &wfapi.DAGTemplate{Tasks: []wfapi.DAGTask{executor("cleanup", "")}}},
+	}
+	assert.Equal(t, map[string]int{"first": 1, "second": 1, "cleanup": 2}, executorTasks(templates))
 }
 
 func hookedTasks(template wfapi.Template) map[string]string {
@@ -677,6 +695,93 @@ root:
           name: print-uri
         triggerPolicy:
           strategy: ALL_UPSTREAM_TASKS_COMPLETED
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.17.0
+`
+
+// A sub-pipeline can compile to a component whose name is the one the compiler would give another DAG's body template
+// or exit hook template. The compiler then picks another name instead of refusing the pipeline.
+func TestCompileExitTasks_TemplateNamesDoNotCollideWithComponents(t *testing.T) {
+	proxy.InitializeConfigWithEmptyForTests()
+	templates := compileIRString(t, templateNameCollisionIR)
+
+	// comp-group's tasks run in a body template, which cannot be named comp-group-body.
+	group := templates["comp-group"]
+	require.Len(t, group.DAG.Tasks, 1)
+	assert.Equal(t, "comp-group-body-2", group.DAG.Tasks[0].Template)
+	assert.Equal(t, map[string]string{"body": "exit-hook-comp-group"}, hookedTasks(group))
+	// The sub-pipeline named group-body keeps its own template.
+	templateOf := map[string]string{}
+	for _, task := range templates["root"].DAG.Tasks {
+		templateOf[task.Name] = task.Template
+	}
+	assert.Equal(t, "comp-group-body", templateOf["group-body"])
+
+	// comp-x's hook on p and comp-x-y's hook on its body would both be named exit-hook-comp-x-y.
+	xHook := hookedTasks(templates["comp-x"])["p"]
+	xyHook := hookedTasks(templates["comp-x-y"])["body"]
+	assert.NotEmpty(t, xHook)
+	assert.NotEmpty(t, xyHook)
+	assert.NotEqual(t, xHook, xyHook)
+
+	counts := executorTasks(templates)
+	for _, task := range []string{"a", "b", "c", "cleanup", "p", "y", "q", "r", "z"} {
+		assert.Equal(t, 1, counts[task], "task %q must run exactly once", task)
+	}
+}
+
+const templateNameCollisionIR = `
+components:
+  comp-echo:
+    executorLabel: exec-echo
+  comp-group:
+    dag:
+      tasks:
+        a: {componentRef: {name: 'comp-echo'}, taskInfo: {name: 'a'}}
+        b: {componentRef: {name: 'comp-echo'}, taskInfo: {name: 'b'}}
+        cleanup:
+          componentRef: {name: 'comp-echo'}
+          dependentTasks: [a, b]
+          taskInfo: {name: 'cleanup'}
+          triggerPolicy: {strategy: ALL_UPSTREAM_TASKS_COMPLETED}
+  comp-group-body:
+    dag:
+      tasks:
+        c: {componentRef: {name: 'comp-echo'}, taskInfo: {name: 'c'}}
+  comp-x:
+    dag:
+      tasks:
+        p: {componentRef: {name: 'comp-echo'}, taskInfo: {name: 'p'}}
+        "y":
+          componentRef: {name: 'comp-echo'}
+          dependentTasks: ["p"]
+          taskInfo: {name: 'y'}
+          triggerPolicy: {strategy: ALL_UPSTREAM_TASKS_COMPLETED}
+  comp-x-y:
+    dag:
+      tasks:
+        q: {componentRef: {name: 'comp-echo'}, taskInfo: {name: 'q'}}
+        r: {componentRef: {name: 'comp-echo'}, taskInfo: {name: 'r'}}
+        z:
+          componentRef: {name: 'comp-echo'}
+          dependentTasks: [q, r]
+          taskInfo: {name: 'z'}
+          triggerPolicy: {strategy: ALL_UPSTREAM_TASKS_COMPLETED}
+deploymentSpec:
+  executors:
+    exec-echo:
+      container:
+        command: [sh, -c, echo done]
+        image: alpine
+pipelineInfo:
+  name: template-name-collision
+root:
+  dag:
+    tasks:
+      group: {componentRef: {name: 'comp-group'}, taskInfo: {name: 'group'}}
+      group-body: {componentRef: {name: 'comp-group-body'}, taskInfo: {name: 'group-body'}}
+      "x": {componentRef: {name: 'comp-x'}, taskInfo: {name: 'x'}}
+      x-y: {componentRef: {name: 'comp-x-y'}, taskInfo: {name: 'x-y'}}
 schemaVersion: 2.1.0
 sdkVersion: kfp-2.17.0
 `

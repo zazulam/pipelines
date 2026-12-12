@@ -59,6 +59,30 @@ func (c *workflowCompiler) DAG(name string, componentSpec *pipelinespec.Componen
 	if err != nil {
 		return err
 	}
+	// Hook template names are built from the DAG's and its tasks' names, which can spell the name of another
+	// template, so make each one unique before any task refers to it.
+	reserved := map[string]bool{}
+	for _, hook := range hooks.templates {
+		reserved[hook.name] = true
+	}
+	for i := range hooks.templates {
+		planned := hooks.templates[i].name
+		delete(reserved, planned)
+		unique := c.unusedTemplateName(planned, reserved)
+		reserved[unique] = true
+		if unique == planned {
+			continue
+		}
+		hooks.templates[i].name = unique
+		for taskName, hookName := range hooks.anchoredOn {
+			if hookName == planned {
+				hooks.anchoredOn[taskName] = unique
+			}
+		}
+		if hooks.afterBody == planned {
+			hooks.afterBody = unique
+		}
+	}
 
 	// Exit hook templates come first, in the order of their first task, so that a DAG with one exit task per upstream
 	// task compiles as it always has.
@@ -125,7 +149,7 @@ func (c *workflowCompiler) DAG(name string, componentSpec *pipelinespec.Componen
 		// The DAG's tasks run in a body template, and the exit tasks that wait for more than one upstream task, or
 		// for a loop, run in the exit hook of the body's task. The hook runs once, after every task of the body has
 		// finished, and its outcome does not change the DAG's phase: a failed upstream task still fails the run.
-		bodyName, err := c.addTemplate(dag, name+"-body")
+		bodyName, err := c.addTemplate(dag, c.unusedTemplateName(name+"-body", nil))
 		if err != nil {
 			return fmt.Errorf("DAG: %w", err)
 		}
@@ -195,6 +219,26 @@ type exitHookPlan struct {
 	// afterBody is the exit hook template that runs when all other tasks of the DAG have finished, or "".
 	afterBody string
 	templates []exitHookTemplate
+}
+
+// unusedTemplateName returns base, or base with the first numeric suffix that makes it unused, so that a template the
+// compiler adds cannot take the name of another template, of a component (templates take their component's name),
+// whether that component has been compiled yet or not, or of one of the reserved names.
+func (c *workflowCompiler) unusedTemplateName(base string, reserved map[string]bool) string {
+	taken := func(name string) bool {
+		if _, found := c.templates[name]; found {
+			return true
+		}
+		if _, found := c.spec.GetComponents()[name]; found {
+			return true
+		}
+		return reserved[name]
+	}
+	name := base
+	for suffix := 2; taken(name); suffix++ {
+		name = fmt.Sprintf("%s-%d", base, suffix)
+	}
+	return name
 }
 
 // planExitHooks decides which Argo task each exit task of a DAG is a lifecycle hook of. An exit lifecycle hook is

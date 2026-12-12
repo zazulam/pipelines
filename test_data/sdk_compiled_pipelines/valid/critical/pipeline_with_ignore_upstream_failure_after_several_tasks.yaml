@@ -190,8 +190,8 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef check_both(first: str = 'missing', second: str = 'missing'):\n\
-          \    if (first, second) != ('first', 'second'):\n        raise ValueError(\n\
+          \ *\n\ndef check_both(first: str = 'missing', second: str = 'missing') ->\
+          \ None:\n    if (first, second) != ('first', 'second'):\n        raise ValueError(\n\
           \            f'Expected the outputs of both upstream tasks, got {first!r}\
           \ and {second!r}.'\n        )\n\n"
         image: python:3.11
@@ -221,10 +221,10 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef check_collected(numbers: Optional[List[int]] = None):\n    if\
-          \ sorted(numbers or []) != [2, 4]:\n        raise ValueError(\n        \
-          \    f'Expected the outputs of every iteration, got {numbers!r}.'\n    \
-          \    )\n\n"
+          \ *\n\ndef check_collected(numbers: Optional[List[int]] = None) -> None:\n\
+          \    if sorted(numbers or []) != [2, 4]:\n        raise ValueError(\n  \
+          \          f'Expected the outputs of every iteration, got {numbers!r}.'\n\
+          \        )\n\n"
         image: python:3.11
     exec-check-positive:
       container:
@@ -252,8 +252,8 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef check_positive(number: int = 0):\n    if number <= 0:\n     \
-          \   raise ValueError(\n            f'Expected the output of this iteration,\
+          \ *\n\ndef check_positive(number: int = 0) -> None:\n    if number <= 0:\n\
+          \        raise ValueError(\n            f'Expected the output of this iteration,\
           \ got {number!r}.'\n        )\n\n"
         image: python:3.11
     exec-check-positive-2:
@@ -282,8 +282,8 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef check_positive(number: int = 0):\n    if number <= 0:\n     \
-          \   raise ValueError(\n            f'Expected the output of this iteration,\
+          \ *\n\ndef check_positive(number: int = 0) -> None:\n    if number <= 0:\n\
+          \        raise ValueError(\n            f'Expected the output of this iteration,\
           \ got {number!r}.'\n        )\n\n"
         image: python:3.11
     exec-check-value:
@@ -312,8 +312,8 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef check_value(value: str = 'missing', expected: str = ''):\n  \
-          \  if value != expected:\n        raise ValueError(f'Expected {expected!r},\
+          \ *\n\ndef check_value(value: str = 'missing', expected: str = '') -> None:\n\
+          \    if value != expected:\n        raise ValueError(f'Expected {expected!r},\
           \ got {value!r}.')\n\n"
         image: python:3.11
     exec-check-value-2:
@@ -342,8 +342,8 @@ deploymentSpec:
 
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
-          \ *\n\ndef check_value(value: str = 'missing', expected: str = ''):\n  \
-          \  if value != expected:\n        raise ValueError(f'Expected {expected!r},\
+          \ *\n\ndef check_value(value: str = 'missing', expected: str = '') -> None:\n\
+          \    if value != expected:\n        raise ValueError(f'Expected {expected!r},\
           \ got {value!r}.')\n\n"
         image: python:3.11
     exec-double:

@@ -20,7 +20,7 @@ from kfp import compiler, dsl
 
 
 @dsl.component
-def fail(message: str):
+def fail(message: str) -> None:
     import sys
 
     print(message)
@@ -28,12 +28,12 @@ def fail(message: str):
 
 
 @dsl.component
-def cleanup(message: str):
+def cleanup(message: str) -> None:
     print(message)
 
 
 @dsl.pipeline(name='pipeline-with-ignore-upstream-failure-after-failed-tasks')
-def my_pipeline():
+def my_pipeline() -> None:
     first = fail(message='first')
     second = fail(message='second')
     cleanup(message='after both').after(first, second).ignore_upstream_failure()
